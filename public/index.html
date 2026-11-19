@@ -1,0 +1,315 @@
+
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Мои задачи</title>
+
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            max-width: 700px;
+            margin: 40px auto;
+            padding: 20px;
+            background: #f4f4f4;
+        }
+
+        h1 {
+            text-align: center;
+        }
+
+        form {
+            display: flex;
+            gap: 10px;
+            margin-bottom: 20px;
+        }
+
+        input[type="text"] {
+            flex: 1;
+            padding: 10px;
+            font-size: 16px;
+        }
+
+        button {
+            padding: 10px 15px;
+            border: none;
+            border-radius: 5px;
+            cursor: pointer;
+        }
+
+        .add-button {
+            background: #2196F3;
+            color: white;
+        }
+
+        .edit-button {
+            background: #ff9800;
+            color: white;
+        }
+
+        .delete-button {
+            background: #f44336;
+            color: white;
+        }
+
+        ul {
+            list-style: none;
+            padding: 0;
+        }
+
+        li {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            background: white;
+            padding: 12px;
+            margin-bottom: 10px;
+            border-radius: 5px;
+        }
+
+        .task-title {
+            flex: 1;
+            overflow-wrap: anywhere;
+        }
+
+        .completed {
+            text-decoration: line-through;
+            color: gray;
+        }
+
+        #error {
+            color: red;
+            margin-bottom: 15px;
+        }
+
+        .empty {
+            text-align: center;
+            color: gray;
+        }
+    </style>
+</head>
+
+<body>
+
+    <h1>Список задач</h1>
+
+    <!-- Форма добавления задачи -->
+    <form id="taskForm">
+        <input
+            type="text"
+            id="title"
+            placeholder="Введите задачу"
+            maxlength="200"
+            required
+        >
+
+        <button type="submit" class="add-button">
+            Добавить
+        </button>
+    </form>
+
+    <!-- Вывод ошибок -->
+    <div id="error" role="alert"></div>
+
+    <!-- Список задач -->
+    <ul id="taskList"></ul>
+
+    <script>
+
+        const taskForm = document.getElementById('taskForm');
+        const titleInput = document.getElementById('title');
+        const taskList = document.getElementById('taskList');
+        const errorDiv = document.getElementById('error');
+
+        // Получение сообщения об ошибке сервера
+        async function getErrorMessage(response) {
+            try {
+                const data = await response.json();
+                return data.error || 'Произошла ошибка сервера';
+            } catch {
+                return 'Не удалось обработать ответ сервера';
+            }
+        }
+
+        // Загрузка задач
+        async function loadTasks() {
+            try {
+                const response = await fetch('/api/tasks');
+
+                if (!response.ok) {
+                    throw new Error(await getErrorMessage(response));
+                }
+
+                const tasks = await response.json();
+
+                taskList.replaceChildren();
+
+                if (tasks.length === 0) {
+                    const emptyMessage = document.createElement('li');
+                    emptyMessage.className = 'empty';
+                    emptyMessage.textContent = 'Список задач пуст';
+                    taskList.appendChild(emptyMessage);
+                    return;
+                }
+
+                tasks.forEach(task => {
+                    const li = document.createElement('li');
+
+                    // Отметка выполнения
+                    const checkbox = document.createElement('input');
+                    checkbox.type = 'checkbox';
+                    checkbox.checked = task.completed;
+
+                    checkbox.addEventListener('change', () => {
+                        updateTask(task.id, {
+                            completed: checkbox.checked
+                        });
+                    });
+
+                    // Название задачи
+                    const span = document.createElement('span');
+                    span.className = 'task-title';
+
+                    if (task.completed) {
+                        span.classList.add('completed');
+                    }
+
+                    span.textContent = task.title;
+
+                    // Кнопка редактирования
+                    const editButton = document.createElement('button');
+                    editButton.textContent = 'Редактировать';
+                    editButton.className = 'edit-button';
+
+                    editButton.addEventListener('click', async () => {
+                        const newTitle = prompt(
+                            'Введите новое название задачи:',
+                            task.title
+                        );
+
+                        if (newTitle === null) {
+                            return;
+                        }
+
+                        await updateTask(task.id, {
+                            title: newTitle
+                        });
+                    });
+
+                    // Кнопка удаления
+                    const deleteButton = document.createElement('button');
+                    deleteButton.textContent = 'Удалить';
+                    deleteButton.className = 'delete-button';
+
+                    deleteButton.addEventListener('click', async () => {
+                        if (confirm('Удалить эту задачу?')) {
+                            await deleteTask(task.id);
+                        }
+                    });
+
+                    li.appendChild(checkbox);
+                    li.appendChild(span);
+                    li.appendChild(editButton);
+                    li.appendChild(deleteButton);
+
+                    taskList.appendChild(li);
+                });
+
+            } catch (error) {
+                showError(error.message);
+            }
+        }
+
+        // Добавление задачи
+        taskForm.addEventListener('submit', async (event) => {
+            event.preventDefault();
+
+            const title = titleInput.value.trim();
+
+            if (title.length < 1 || title.length > 200) {
+                showError(
+                    'Название задачи должно содержать от 1 до 200 символов'
+                );
+                return;
+            }
+
+            try {
+                const response = await fetch('/api/tasks', {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json'
+                    },
+                    body: JSON.stringify({
+                        title: title
+                    })
+                });
+
+                if (!response.ok) {
+                    throw new Error(await getErrorMessage(response));
+                }
+
+                titleInput.value = '';
+                showError('');
+                await loadTasks();
+
+            } catch (error) {
+                showError(error.message);
+            }
+        });
+
+        // Редактирование задачи и изменение статуса
+        async function updateTask(id, data) {
+            try {
+                const response = await fetch(`/api/tasks/${id}`, {
+                    method: 'PATCH',
+                    headers: {
+                        'Content-Type': 'application/json'
+                    },
+                    body: JSON.stringify(data)
+                });
+
+                if (!response.ok) {
+                    throw new Error(await getErrorMessage(response));
+                }
+
+                showError('');
+                await loadTasks();
+
+            } catch (error) {
+                showError(error.message);
+                await loadTasks();
+            }
+        }
+
+        // Удаление задачи
+        async function deleteTask(id) {
+            try {
+                const response = await fetch(`/api/tasks/${id}`, {
+                    method: 'DELETE'
+                });
+
+                if (!response.ok) {
+                    throw new Error(await getErrorMessage(response));
+                }
+
+                showError('');
+                await loadTasks();
+
+            } catch (error) {
+                showError(error.message);
+            }
+        }
+
+        // Отображение ошибок
+        function showError(message) {
+            errorDiv.textContent = message;
+        }
+
+        // Первоначальная загрузка списка
+        loadTasks();
+
+    </script>
+
+</body>
+</html>
