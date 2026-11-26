@@ -14,7 +14,6 @@ const pool = new Pool({
     password: process.env.DB_PASSWORD || '12345'
 });
 
-// Подключение обработки JSON
 app.use(express.json());
 
 // Единый формат ошибок
@@ -44,18 +43,62 @@ function validateId(id) {
     return /^[1-9]\d*$/.test(id);
 }
 
-// GET /apihealth — проверка состояния сервера
+// GET /apihealth — проверка сервера
 app.get('/apihealth', (req, res) => {
     res.json({
         status: 'OK'
     });
 });
 
-// GET /api/tasks — получение всех задач
+// GET /api/tasks — получение задач с поиском и фильтрацией
 app.get('/api/tasks', async (req, res) => {
     try {
+        const { q, status = 'all' } = req.query;
+
+        // Проверка параметра поиска
+        if (q !== undefined && typeof q !== 'string') {
+            return sendError(res, 400, 'Некорректное значение параметра q');
+        }
+
+        // Проверка статуса
+        if (!['all', 'active', 'completed'].includes(status)) {
+            return sendError(res, 400, 'Некорректное значение параметра status');
+        }
+
+        const conditions = [];
+        const values = [];
+
+        // Поиск по названию без учёта регистра
+        const search = (q || '').trim();
+
+        if (search) {
+            const escapedSearch = search.replace(/[\\%_]/g, '\\$&');
+
+            values.push(`%${escapedSearch}%`);
+
+            conditions.push(
+                `title ILIKE $${values.length} ESCAPE E'\\\\'`
+            );
+        }
+
+        // Фильтрация по статусу
+        if (status === 'active') {
+            conditions.push('completed = FALSE');
+        } else if (status === 'completed') {
+            conditions.push('completed = TRUE');
+        }
+
+        const whereClause = conditions.length
+            ? `WHERE ${conditions.join(' AND ')}`
+            : '';
+
+        // Получение задач
         const result = await pool.query(
-            'SELECT * FROM tasks ORDER BY id'
+            `SELECT *
+             FROM tasks
+             ${whereClause}
+             ORDER BY created_at DESC, id DESC`,
+            values
         );
 
         res.json(result.rows);
@@ -66,7 +109,7 @@ app.get('/api/tasks', async (req, res) => {
     }
 });
 
-// POST /api/tasks — добавление новой задачи
+// POST /api/tasks — добавление задачи
 app.post('/api/tasks', async (req, res) => {
     try {
         const body = req.body;
@@ -122,12 +165,10 @@ app.patch('/api/tasks/:id', async (req, res) => {
         const id = req.params.id;
         const body = req.body;
 
-        // Проверка ID
         if (!validateId(id)) {
             return sendError(res, 400, 'Некорректный ID задачи');
         }
 
-        // Проверка входных данных
         if (!body || typeof body !== 'object' || Array.isArray(body)) {
             return sendError(res, 400, 'Некорректные данные');
         }
@@ -145,7 +186,6 @@ app.patch('/api/tasks/:id', async (req, res) => {
         const hasTitle = Object.prototype.hasOwnProperty.call(body, 'title');
         const hasCompleted = Object.prototype.hasOwnProperty.call(body, 'completed');
 
-        // Проверка названия
         if (hasTitle) {
             const titleError = validateTitle(body.title);
 
@@ -154,7 +194,6 @@ app.patch('/api/tasks/:id', async (req, res) => {
             }
         }
 
-        // Проверка completed
         if (hasCompleted && typeof body.completed !== 'boolean') {
             return sendError(
                 res,
@@ -163,7 +202,6 @@ app.patch('/api/tasks/:id', async (req, res) => {
             );
         }
 
-        // Формирование SQL-запроса
         const fields = [];
         const values = [];
 
@@ -187,7 +225,6 @@ app.patch('/api/tasks/:id', async (req, res) => {
             values
         );
 
-        // Проверка существования задачи
         if (result.rows.length === 0) {
             return sendError(res, 404, 'Задача не найдена');
         }
@@ -205,7 +242,6 @@ app.delete('/api/tasks/:id', async (req, res) => {
     try {
         const id = req.params.id;
 
-        // Проверка ID
         if (!validateId(id)) {
             return sendError(res, 400, 'Некорректный ID задачи');
         }
@@ -215,7 +251,6 @@ app.delete('/api/tasks/:id', async (req, res) => {
             [Number(id)]
         );
 
-        // Проверка существования задачи
         if (result.rows.length === 0) {
             return sendError(res, 404, 'Задача не найдена');
         }

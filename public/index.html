@@ -19,16 +19,17 @@
             text-align: center;
         }
 
-        form {
+        form, .filters {
             display: flex;
             gap: 10px;
             margin-bottom: 20px;
         }
 
-        input[type="text"] {
+        input[type="text"], select {
             flex: 1;
             padding: 10px;
             font-size: 16px;
+            min-width: 0;
         }
 
         button {
@@ -94,7 +95,7 @@
 
     <h1>Список задач</h1>
 
-    <!-- Форма добавления задачи -->
+    <!-- Добавление задачи -->
     <form id="taskForm">
         <input
             type="text"
@@ -109,20 +110,44 @@
         </button>
     </form>
 
-    <!-- Вывод ошибок -->
+    <!-- Поиск и фильтрация -->
+    <div class="filters">
+        <input
+            type="text"
+            id="search"
+            placeholder="Поиск задачи"
+        >
+
+        <select id="status">
+            <option value="all">Все задачи</option>
+            <option value="active">Активные</option>
+            <option value="completed">Выполненные</option>
+        </select>
+
+        <button type="button" id="applyFilters">
+            Применить
+        </button>
+    </div>
+
     <div id="error" role="alert"></div>
 
     <!-- Список задач -->
     <ul id="taskList"></ul>
 
     <script>
-
         const taskForm = document.getElementById('taskForm');
         const titleInput = document.getElementById('title');
         const taskList = document.getElementById('taskList');
         const errorDiv = document.getElementById('error');
 
-        // Получение сообщения об ошибке сервера
+        const searchInput = document.getElementById('search');
+        const statusSelect = document.getElementById('status');
+        const applyFiltersButton = document.getElementById('applyFilters');
+
+        let currentSearch = '';
+        let currentStatus = 'all';
+
+        // Получение сообщения об ошибке
         async function getErrorMessage(response) {
             try {
                 const data = await response.json();
@@ -135,7 +160,12 @@
         // Загрузка задач
         async function loadTasks() {
             try {
-                const response = await fetch('/api/tasks');
+                const params = new URLSearchParams({
+                    q: currentSearch,
+                    status: currentStatus
+                });
+
+                const response = await fetch(`/api/tasks?${params}`);
 
                 if (!response.ok) {
                     throw new Error(await getErrorMessage(response));
@@ -148,7 +178,7 @@
                 if (tasks.length === 0) {
                     const emptyMessage = document.createElement('li');
                     emptyMessage.className = 'empty';
-                    emptyMessage.textContent = 'Список задач пуст';
+                    emptyMessage.textContent = 'Задачи не найдены';
                     taskList.appendChild(emptyMessage);
                     return;
                 }
@@ -177,7 +207,7 @@
 
                     span.textContent = task.title;
 
-                    // Кнопка редактирования
+                    // Редактирование
                     const editButton = document.createElement('button');
                     editButton.textContent = 'Редактировать';
                     editButton.className = 'edit-button';
@@ -188,16 +218,14 @@
                             task.title
                         );
 
-                        if (newTitle === null) {
-                            return;
-                        }
+                        if (newTitle === null) return;
 
                         await updateTask(task.id, {
                             title: newTitle
                         });
                     });
 
-                    // Кнопка удаления
+                    // Удаление
                     const deleteButton = document.createElement('button');
                     deleteButton.textContent = 'Удалить';
                     deleteButton.className = 'delete-button';
@@ -301,14 +329,30 @@
             }
         }
 
+        // Применение поиска и фильтра
+        applyFiltersButton.addEventListener('click', async () => {
+            currentSearch = searchInput.value.trim();
+            currentStatus = statusSelect.value;
+
+            showError('');
+            await loadTasks();
+        });
+
+        // Поиск по Enter
+        searchInput.addEventListener('keydown', (event) => {
+            if (event.key === 'Enter') {
+                event.preventDefault();
+                applyFiltersButton.click();
+            }
+        });
+
         // Отображение ошибок
         function showError(message) {
             errorDiv.textContent = message;
         }
 
-        // Первоначальная загрузка списка
+        // Первоначальная загрузка
         loadTasks();
-
     </script>
 
 </body>
